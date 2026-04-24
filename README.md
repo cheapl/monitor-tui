@@ -39,7 +39,10 @@ A terminal-based system monitor written in C++20. Displays CPU, memory, GPU, and
 | [FTXUI v5](https://github.com/ArthurSonzogni/FTXUI) | Fetched automatically at configure time |
 | `nvidia-smi` | Optional — GPU section is hidden when unavailable |
 
-Linux only. Stats are read from `/proc/stat`, `/proc/meminfo`, and `/proc/net/dev`.
+Supported on Linux and Windows. Linux stats are read from `/proc/stat`,
+`/proc/meminfo`, and `/proc/net/dev`. Windows stats are read from the native
+Win32 APIs: CPU usage via `NtQuerySystemInformation`, memory via
+`GlobalMemoryStatusEx`, and network counters via `GetIfTable`.
 
 ## Build
 
@@ -48,7 +51,15 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j$(nproc)
 ```
 
-The binary is placed at `build/monitor-tui`.
+On Windows, use the same CMake flow from PowerShell or a developer shell:
+
+```powershell
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+The binary is placed at `build/monitor-tui` on Linux and
+`build/monitor-tui.exe` on Windows.
 
 ## Usage
 
@@ -93,22 +104,25 @@ NetInfo   — rx_bps / tx_bps in bytes/s, peak_bps for gauge scaling
 
 ### `monitor.cpp` — stats collection
 
-**CPU (`update_cpu`)** — reads `/proc/stat` each call. Computes usage per core
-as `1 - idle_delta / total_delta` between two consecutive snapshots. The first
-call only seeds the previous snapshot; actual values appear from the second
-call onward.
+**CPU (`update_cpu`)** — on Linux, reads `/proc/stat` each call. On Windows,
+queries per-processor performance counters with `NtQuerySystemInformation`.
+Both paths compute usage per core as `1 - idle_delta / total_delta` between
+two consecutive snapshots. The first call only seeds the previous snapshot;
+actual values appear from the second call onward.
 
-**Memory (`update_mem`)** — reads `MemTotal` and `MemAvailable` from
-`/proc/meminfo`. Used memory is `MemTotal − MemAvailable` (this accounts for
-page cache, which the kernel reclaims under pressure).
+**Memory (`update_mem`)** — on Linux, reads `MemTotal` and `MemAvailable`
+from `/proc/meminfo`; used memory is `MemTotal − MemAvailable` (this accounts
+for page cache, which the kernel reclaims under pressure). On Windows, reads
+physical memory totals and availability with `GlobalMemoryStatusEx`.
 
 **GPU (`update_gpu`)** — shells out to `nvidia-smi` with
 `--format=csv,noheader,nounits` and parses the single output line. The
 `gpu.present` flag is set to `false` on any failure, causing the GPU section to
 be omitted from the UI entirely.
 
-**Network (`update_net`)** — reads `/proc/net/dev`, sums rx/tx byte deltas
-across all non-loopback interfaces, and divides by elapsed seconds to get
+**Network (`update_net`)** — on Linux, reads `/proc/net/dev`; on Windows, reads
+interface counters with `GetIfTable`. Both paths sum rx/tx byte deltas across
+all active non-loopback interfaces and divide by elapsed seconds to get
 bytes/s. `peak_bps` tracks the running maximum and decays by 1% per second so
 the gauge scale slowly shrinks back after a burst.
 

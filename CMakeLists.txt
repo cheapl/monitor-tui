@@ -26,4 +26,8 @@ target_link_libraries(monitor-tui PRIVATE
     ftxui::screen
 )
 
+if(WIN32)
+    target_link_libraries(monitor-tui PRIVATE iphlpapi)
+endif()
+
 target_compile_options(monitor-tui PRIVATE -Wall -Wextra -O2)
